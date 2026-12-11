@@ -2164,6 +2164,9 @@
         renderGallery();
         updateStatsAndPreview();
         renderBoard();
+        if (!elReleaseModal.classList.contains("hidden")) {
+          renderOccupiedList();
+        }
         updateGridLayout();
       };
 
@@ -2206,11 +2209,11 @@
     const db = getFirestore(app);
     const rifaDocRef = doc(db, "rifas", "principal");
 
-    let ignoreNextRemoteSnapshot = false;
+    let lastLocalSyncAt = 0;
 
     window.__syncRifaToFirebase = async function (currentState) {
       try {
-        ignoreNextRemoteSnapshot = true;
+        lastLocalSyncAt = Date.now();
         await setDoc(
           rifaDocRef,
           {
@@ -2219,7 +2222,7 @@
             date: currentState.date,
             images: currentState.images,
             tickets: currentState.tickets,
-            updatedAt: Date.now()
+            updatedAt: lastLocalSyncAt
           },
           { merge: true }
         );
@@ -2228,23 +2231,25 @@
       }
     };
 
-    onSnapshot(rifaDocRef, (snapshot) => {
-      if (ignoreNextRemoteSnapshot) {
-        ignoreNextRemoteSnapshot = false;
-        return;
+    onSnapshot(
+      rifaDocRef,
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (!snapshot.exists() || snapshot.metadata.hasPendingWrites) return;
+        const data = snapshot.data();
+        if (data && typeof data.updatedAt === "number" && Math.abs(data.updatedAt - lastLocalSyncAt) < 400) {
+          return;
+        }
+        if (typeof window.__applyRemoteRifaState === "function") {
+          window.__applyRemoteRifaState(data);
+        }
       }
-      if (snapshot.exists() && typeof window.__applyRemoteRifaState === "function") {
-        window.__applyRemoteRifaState(snapshot.data());
-      }
-    });
+    );
   </script>
 </body>
 </html>
 ```[cite: 1]
 
-### Qué revisar ahora
+### Comprobación rápida
 
-* Asegúrate de haber creado **Firestore Database** en el proyecto `rifa-913bb` y de haber publicado allí las reglas `allow read, write: if true;` en `rifas/{docId}` (no en Realtime Database, a menos que quieras usar Realtime Database).
-* Si agregas varias fotos comprimidas al documento `rifas/principal`, ten presente que Firestore tiene un límite de **1 MB** por documento; si subes muchas imágenes, te conviene guardarlas en otro lado o mantener pocas.
-
-¿Te sincroniza bien al registrar una boleta o te aparece algún aviso en la consola del navegador?
+Abre la página en dos pestañas o dispositivos, registra o libera un número en una y verifica que en la otra cambie de color y contador al instante. Si en la consola del navegador (`F12`) aparece algún error de permisos (`Missing or insufficient permissions`), revisa que las reglas de **Firestore Database** estén publicadas en `rifas/{docId}`.
