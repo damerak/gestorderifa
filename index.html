@@ -2184,16 +2184,16 @@
   </script>
 
   <!-- ===================================================================
-       CONEXIÓN FIREBASE (FIRESTORE EN TIEMPO REAL)
+       CONEXIÓN FIREBASE (REALTIME DATABASE EN TIEMPO REAL)
        =================================================================== -->
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
     import {
-      getFirestore,
-      doc,
-      setDoc,
-      onSnapshot
-    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+      getDatabase,
+      ref,
+      set,
+      onValue
+    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-database.js";
 
     const firebaseConfig = {
       apiKey: "AIzaSyAMrdjTP55Fhu8cf18zrgFdrqo7DYl4E48",
@@ -2206,50 +2206,37 @@
     };
 
     const app = initializeApp(firebaseConfig);
-    const db = getFirestore(app);
-    const rifaDocRef = doc(db, "rifas", "principal");
+    const db = getDatabase(app);
+    const rifaRef = ref(db, "rifas/principal");
 
     let lastLocalSyncAt = 0;
 
     window.__syncRifaToFirebase = async function (currentState) {
       try {
         lastLocalSyncAt = Date.now();
-        await setDoc(
-          rifaDocRef,
-          {
-            title: currentState.title,
-            description: currentState.description,
-            date: currentState.date,
-            images: currentState.images,
-            tickets: currentState.tickets,
-            updatedAt: lastLocalSyncAt
-          },
-          { merge: true }
-        );
+        await set(rifaRef, {
+          title: currentState.title,
+          description: currentState.description,
+          date: currentState.date,
+          images: currentState.images,
+          tickets: currentState.tickets,
+          updatedAt: lastLocalSyncAt
+        });
       } catch (err) {
-        console.error("Error sincronizando con Firebase:", err);
+        console.error("Error sincronizando con Realtime Database:", err);
       }
     };
 
-    onSnapshot(
-      rifaDocRef,
-      { includeMetadataChanges: true },
-      (snapshot) => {
-        if (!snapshot.exists() || snapshot.metadata.hasPendingWrites) return;
-        const data = snapshot.data();
-        if (data && typeof data.updatedAt === "number" && Math.abs(data.updatedAt - lastLocalSyncAt) < 400) {
-          return;
-        }
-        if (typeof window.__applyRemoteRifaState === "function") {
-          window.__applyRemoteRifaState(data);
-        }
+    onValue(rifaRef, (snapshot) => {
+      if (!snapshot.exists()) return;
+      const data = snapshot.val();
+      if (data && typeof data.updatedAt === "number" && Math.abs(data.updatedAt - lastLocalSyncAt) < 400) {
+        return;
       }
-    );
+      if (typeof window.__applyRemoteRifaState === "function") {
+        window.__applyRemoteRifaState(data);
+      }
+    });
   </script>
 </body>
 </html>
-```[cite: 1]
-
-### Comprobación rápida
-
-Abre la página en dos pestañas o dispositivos, registra o libera un número en una y verifica que en la otra cambie de color y contador al instante. Si en la consola del navegador (`F12`) aparece algún error de permisos (`Missing or insufficient permissions`), revisa que las reglas de **Firestore Database** estén publicadas en `rifas/{docId}`.
