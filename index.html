@@ -1333,6 +1333,9 @@
         } catch (err) {
           showToast("Aviso: almacenamiento lleno, intenta eliminar alguna imagen.");
         }
+        if (typeof window.__syncRifaToFirebase === "function") {
+          window.__syncRifaToFirebase(state);
+        }
       }
 
       function loadState() {
@@ -2135,6 +2138,35 @@
       renderBoard();
       updateGridLayout();
 
+      // Hook para refrescar la UI cuando llegue información en tiempo real desde Firebase
+      window.__applyRemoteRifaState = function (remoteData) {
+        if (!remoteData || typeof remoteData !== "object") return;
+        state.title = typeof remoteData.title === "string" && remoteData.title.trim() ? remoteData.title : "Rifa";
+        state.description = typeof remoteData.description === "string" ? remoteData.description : "";
+        state.date = typeof remoteData.date === "string" ? remoteData.date : "";
+        state.images = Array.isArray(remoteData.images) ? remoteData.images : [];
+        state.tickets = remoteData.tickets && typeof remoteData.tickets === "object" ? remoteData.tickets : {};
+
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (_) {}
+
+        if (document.activeElement !== elTitle) {
+          elTitle.textContent = state.title;
+        }
+        if (document.activeElement !== elDesc) {
+          elDesc.value = state.description;
+        }
+        if (document.activeElement !== elDate) {
+          elDate.value = state.date;
+        }
+
+        renderGallery();
+        updateStatsAndPreview();
+        renderBoard();
+        updateGridLayout();
+      };
+
       if (typeof ResizeObserver !== "undefined" && elGrid.parentElement) {
         const boardObserver = new ResizeObserver(() => {
           requestAnimationFrame(updateGridLayout);
@@ -2147,5 +2179,72 @@
       });
     })();
   </script>
+
+  <!-- ===================================================================
+       CONEXIÓN FIREBASE (FIRESTORE EN TIEMPO REAL)
+       =================================================================== -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+    import {
+      getFirestore,
+      doc,
+      setDoc,
+      onSnapshot
+    } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAMrdjTP55Fhu8cf18zrgFdrqo7DYl4E48",
+      authDomain: "rifa-913bb.firebaseapp.com",
+      databaseURL: "https://rifa-913bb-default-rtdb.firebaseio.com",
+      projectId: "rifa-913bb",
+      storageBucket: "rifa-913bb.firebasestorage.app",
+      messagingSenderId: "277827563713",
+      appId: "1:277827563713:web:326569f8ff401ea9426440"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const rifaDocRef = doc(db, "rifas", "principal");
+
+    let ignoreNextRemoteSnapshot = false;
+
+    window.__syncRifaToFirebase = async function (currentState) {
+      try {
+        ignoreNextRemoteSnapshot = true;
+        await setDoc(
+          rifaDocRef,
+          {
+            title: currentState.title,
+            description: currentState.description,
+            date: currentState.date,
+            images: currentState.images,
+            tickets: currentState.tickets,
+            updatedAt: Date.now()
+          },
+          { merge: true }
+        );
+      } catch (err) {
+        console.error("Error sincronizando con Firebase:", err);
+      }
+    };
+
+    onSnapshot(rifaDocRef, (snapshot) => {
+      if (ignoreNextRemoteSnapshot) {
+        ignoreNextRemoteSnapshot = false;
+        return;
+      }
+      if (snapshot.exists() && typeof window.__applyRemoteRifaState === "function") {
+        window.__applyRemoteRifaState(snapshot.data());
+      }
+    });
+  </script>
 </body>
 </html>
+```[cite: 1]
+
+### Qué revisar ahora
+
+* Asegúrate de haber creado **Firestore Database** en el proyecto `rifa-913bb` y de haber publicado allí las reglas `allow read, write: if true;` en `rifas/{docId}` (no en Realtime Database, a menos que quieras usar Realtime Database).
+* Si agregas varias fotos comprimidas al documento `rifas/principal`, ten presente que Firestore tiene un límite de **1 MB** por documento; si subes muchas imágenes, te conviene guardarlas en otro lado o mantener pocas.
+
+¿Te sincroniza bien al registrar una boleta o te aparece algún aviso en la consola del navegador?
